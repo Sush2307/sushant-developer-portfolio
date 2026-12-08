@@ -7,6 +7,7 @@ create extension if not exists "pgcrypto";
 create or replace function public.handle_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = timezone('utc', now());
@@ -14,15 +15,22 @@ begin
 end;
 $$;
 
--- Optional helper: checks whether current authenticated user is permitted admin.
+-- Checks whether the current non-anonymous authenticated user is the portfolio admin.
 -- In addition, disable public Sign Ups in Supabase Dashboard:
 -- Authentication -> Providers -> Email -> Confirm email ON, Allow new users to sign up OFF.
 create or replace function public.is_portfolio_admin()
 returns boolean
 language sql
 stable
+set search_path = ''
 as $$
-  select auth.role() = 'authenticated';
+  select
+    (select auth.uid()) is not null
+    and coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) = false
+    and (
+      lower(coalesce((select auth.jwt() ->> 'email'), '')) = 'sushantnirate23@gmail.com'
+      or coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin'
+    );
 $$;
 
 -- 1. Profile (single row)
@@ -219,69 +227,158 @@ alter table public.documents enable row level security;
 alter table public.site_settings enable row level security;
 alter table public.media_assets enable row level security;
 
--- Public Read Policies (Published content only)
+-- Index foreign key for project_media lookups and RLS checks
+create index if not exists idx_project_media_project_id
+  on public.project_media (project_id);
+
+-- Public Read Policies (Anon reads published only; Authenticated has single unified SELECT policy)
+drop policy if exists "Public read profile" on public.profile;
 create policy "Public read profile" on public.profile
-  for select using (true);
+  for select to anon, authenticated using (true);
 
+drop policy if exists "Public read published projects" on public.projects;
 create policy "Public read published projects" on public.projects
-  for select using (status = 'published');
+  for select to anon using (status = 'published');
 
+drop policy if exists "Authenticated read projects" on public.projects;
+create policy "Authenticated read projects" on public.projects
+  for select to authenticated using (status = 'published' or public.is_portfolio_admin());
+
+drop policy if exists "Public read media of published projects" on public.project_media;
 create policy "Public read media of published projects" on public.project_media
-  for select using (
+  for select to anon using (
     exists (
       select 1 from public.projects p
       where p.id = project_media.project_id and p.status = 'published'
     )
   );
 
+drop policy if exists "Authenticated read project_media" on public.project_media;
+create policy "Authenticated read project_media" on public.project_media
+  for select to authenticated using (
+    public.is_portfolio_admin()
+    or exists (
+      select 1 from public.projects p
+      where p.id = project_media.project_id and p.status = 'published'
+    )
+  );
+
+drop policy if exists "Public read published skills" on public.skills;
 create policy "Public read published skills" on public.skills
-  for select using (status = 'published');
+  for select to anon using (status = 'published');
 
+drop policy if exists "Authenticated read skills" on public.skills;
+create policy "Authenticated read skills" on public.skills
+  for select to authenticated using (status = 'published' or public.is_portfolio_admin());
+
+drop policy if exists "Public read published education" on public.education;
 create policy "Public read published education" on public.education
-  for select using (status = 'published');
+  for select to anon using (status = 'published');
 
+drop policy if exists "Authenticated read education" on public.education;
+create policy "Authenticated read education" on public.education
+  for select to authenticated using (status = 'published' or public.is_portfolio_admin());
+
+drop policy if exists "Public read published hackathons_leadership" on public.hackathons_leadership;
 create policy "Public read published hackathons_leadership" on public.hackathons_leadership
-  for select using (status = 'published');
+  for select to anon using (status = 'published');
 
+drop policy if exists "Authenticated read hackathons_leadership" on public.hackathons_leadership;
+create policy "Authenticated read hackathons_leadership" on public.hackathons_leadership
+  for select to authenticated using (status = 'published' or public.is_portfolio_admin());
+
+drop policy if exists "Public read published certificates" on public.certificates;
 create policy "Public read published certificates" on public.certificates
-  for select using (status = 'published');
+  for select to anon using (status = 'published');
 
+drop policy if exists "Authenticated read certificates" on public.certificates;
+create policy "Authenticated read certificates" on public.certificates
+  for select to authenticated using (status = 'published' or public.is_portfolio_admin());
+
+drop policy if exists "Public read documents" on public.documents;
 create policy "Public read documents" on public.documents
-  for select using (true);
+  for select to anon, authenticated using (true);
 
+drop policy if exists "Public read site_settings" on public.site_settings;
 create policy "Public read site_settings" on public.site_settings
-  for select using (true);
+  for select to anon, authenticated using (true);
 
--- Authenticated Admin Full Access Policies
-create policy "Admin full access profile" on public.profile
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+-- Authenticated Admin Write Policies (INSERT / UPDATE / DELETE)
+drop policy if exists "Admin full access profile" on public.profile;
+drop policy if exists "Admin insert profile" on public.profile;
+drop policy if exists "Admin update profile" on public.profile;
+drop policy if exists "Admin delete profile" on public.profile;
+create policy "Admin insert profile" on public.profile for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update profile" on public.profile for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete profile" on public.profile for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access projects" on public.projects
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access projects" on public.projects;
+drop policy if exists "Admin insert projects" on public.projects;
+drop policy if exists "Admin update projects" on public.projects;
+drop policy if exists "Admin delete projects" on public.projects;
+create policy "Admin insert projects" on public.projects for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update projects" on public.projects for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete projects" on public.projects for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access project_media" on public.project_media
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access project_media" on public.project_media;
+drop policy if exists "Admin insert project_media" on public.project_media;
+drop policy if exists "Admin update project_media" on public.project_media;
+drop policy if exists "Admin delete project_media" on public.project_media;
+create policy "Admin insert project_media" on public.project_media for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update project_media" on public.project_media for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete project_media" on public.project_media for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access skills" on public.skills
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access skills" on public.skills;
+drop policy if exists "Admin insert skills" on public.skills;
+drop policy if exists "Admin update skills" on public.skills;
+drop policy if exists "Admin delete skills" on public.skills;
+create policy "Admin insert skills" on public.skills for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update skills" on public.skills for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete skills" on public.skills for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access education" on public.education
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access education" on public.education;
+drop policy if exists "Admin insert education" on public.education;
+drop policy if exists "Admin update education" on public.education;
+drop policy if exists "Admin delete education" on public.education;
+create policy "Admin insert education" on public.education for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update education" on public.education for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete education" on public.education for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access hackathons_leadership" on public.hackathons_leadership
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access hackathons_leadership" on public.hackathons_leadership;
+drop policy if exists "Admin insert hackathons_leadership" on public.hackathons_leadership;
+drop policy if exists "Admin update hackathons_leadership" on public.hackathons_leadership;
+drop policy if exists "Admin delete hackathons_leadership" on public.hackathons_leadership;
+create policy "Admin insert hackathons_leadership" on public.hackathons_leadership for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update hackathons_leadership" on public.hackathons_leadership for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete hackathons_leadership" on public.hackathons_leadership for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access certificates" on public.certificates
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access certificates" on public.certificates;
+drop policy if exists "Admin insert certificates" on public.certificates;
+drop policy if exists "Admin update certificates" on public.certificates;
+drop policy if exists "Admin delete certificates" on public.certificates;
+create policy "Admin insert certificates" on public.certificates for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update certificates" on public.certificates for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete certificates" on public.certificates for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access documents" on public.documents
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access documents" on public.documents;
+drop policy if exists "Admin insert documents" on public.documents;
+drop policy if exists "Admin update documents" on public.documents;
+drop policy if exists "Admin delete documents" on public.documents;
+create policy "Admin insert documents" on public.documents for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update documents" on public.documents for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete documents" on public.documents for delete to authenticated using (public.is_portfolio_admin());
 
-create policy "Admin full access site_settings" on public.site_settings
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+drop policy if exists "Admin full access site_settings" on public.site_settings;
+drop policy if exists "Admin insert site_settings" on public.site_settings;
+drop policy if exists "Admin update site_settings" on public.site_settings;
+drop policy if exists "Admin delete site_settings" on public.site_settings;
+create policy "Admin insert site_settings" on public.site_settings for insert to authenticated with check (public.is_portfolio_admin());
+create policy "Admin update site_settings" on public.site_settings for update to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+create policy "Admin delete site_settings" on public.site_settings for delete to authenticated using (public.is_portfolio_admin());
 
+drop policy if exists "Admin full access media_assets" on public.media_assets;
 create policy "Admin full access media_assets" on public.media_assets
-  for all using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
+  for all to authenticated using (public.is_portfolio_admin()) with check (public.is_portfolio_admin());
 
 -- Storage Buckets & Policies
 insert into storage.buckets (id, name, public)
@@ -292,13 +389,16 @@ insert into storage.buckets (id, name, public)
 values ('admin-drafts', 'admin-drafts', false)
 on conflict (id) do nothing;
 
+drop policy if exists "Public read public-assets" on storage.objects;
 create policy "Public read public-assets" on storage.objects
-  for select using (bucket_id = 'public-assets');
+  for select to anon, authenticated using (bucket_id = 'public-assets');
 
+drop policy if exists "Admin write public-assets" on storage.objects;
 create policy "Admin write public-assets" on storage.objects
-  for all using (bucket_id = 'public-assets' and public.is_portfolio_admin())
+  for all to authenticated using (bucket_id = 'public-assets' and public.is_portfolio_admin())
   with check (bucket_id = 'public-assets' and public.is_portfolio_admin());
 
+drop policy if exists "Admin manage admin-drafts" on storage.objects;
 create policy "Admin manage admin-drafts" on storage.objects
-  for all using (bucket_id = 'admin-drafts' and public.is_portfolio_admin())
+  for all to authenticated using (bucket_id = 'admin-drafts' and public.is_portfolio_admin())
   with check (bucket_id = 'admin-drafts' and public.is_portfolio_admin());

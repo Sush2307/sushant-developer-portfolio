@@ -19,6 +19,24 @@ export default function AdminResetPasswordPage() {
 
   useEffect(() => {
     if (!supabase) return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("recovery") === "1") {
+      setIsRecoveryMode(true);
+    }
+
+    const code = params.get("code");
+    if (code) {
+      supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
+        if (error) {
+          setStatus({ type: "error", text: error.message });
+        } else {
+          setIsRecoveryMode(true);
+          window.history.replaceState({}, "", "/admin/reset-password?recovery=1");
+        }
+      });
+    }
+
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
@@ -41,7 +59,7 @@ export default function AdminResetPasswordPage() {
 
     setLoading(true);
     setStatus(null);
-    const redirectTo = `${window.location.origin}/admin/reset-password`;
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/admin/reset-password?recovery=1")}`;
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,
     });

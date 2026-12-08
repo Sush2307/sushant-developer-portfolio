@@ -1,17 +1,41 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Lock } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { HeartIcon } from "@/components/portfolio/Illustrations";
 
-export default function AdminLoginPage() {
+function getSafeAdminRedirect(rawTarget: string | null): string {
+  if (
+    !rawTarget ||
+    !rawTarget.startsWith("/admin") ||
+    rawTarget.startsWith("//")
+  ) {
+    return "/admin";
+  }
+  return rawTarget;
+}
+
+function AdminLoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectTo = getSafeAdminRedirect(searchParams.get("redirectTo"));
+  const queryError = searchParams.get("error");
+  const setupRequired = searchParams.get("setup") === "required";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (queryError === "unauthorized") {
+      return "This account is not authorized to access the portfolio admin dashboard.";
+    }
+    if (queryError === "auth_callback_failed") {
+      return "The authentication link is invalid or expired. Please try signing in or requesting a new reset link.";
+    }
+    return null;
+  });
   const [loading, setLoading] = useState(false);
 
   const supabase = createBrowserSupabaseClient();
@@ -40,7 +64,7 @@ export default function AdminLoginPage() {
         return;
       }
 
-      router.push("/admin");
+      router.push(redirectTo);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
@@ -77,7 +101,7 @@ export default function AdminLoginPage() {
           registration is disabled.
         </p>
 
-        {!supabase && (
+        {(!supabase || setupRequired) && (
           <div className="mb-5 p-3.5 bg-brand-yellow/40 border border-brand-black text-xs leading-relaxed">
             <strong>Setup required:</strong> Configure{" "}
             <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
@@ -160,5 +184,19 @@ export default function AdminLoginPage() {
         Sushant Nirate Portfolio CMS
       </div>
     </div>
+  );
+}
+
+export default function AdminLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-brand-black text-brand-tan flex items-center justify-center p-6">
+          <p className="text-sm">Loading admin login...</p>
+        </div>
+      }
+    >
+      <AdminLoginForm />
+    </Suspense>
   );
 }

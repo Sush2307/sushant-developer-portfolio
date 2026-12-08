@@ -11,7 +11,9 @@ export async function middleware(request: NextRequest) {
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 
   if (!supabaseUrl || !supabaseAnonKey) {
     if (PUBLIC_ADMIN_PATHS.has(pathname)) {
@@ -35,7 +37,8 @@ export async function middleware(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(
-        cookiesToSet: { name: string; value: string; options: CookieOptions }[]
+        cookiesToSet: { name: string; value: string; options: CookieOptions }[],
+        headers?: Record<string, string>
       ) {
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
@@ -48,24 +51,42 @@ export async function middleware(request: NextRequest) {
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
+        if (headers) {
+          Object.entries(headers).forEach(([key, value]) => {
+            response.headers.set(key, value);
+          });
+        }
       },
     },
   });
 
+  // Always validate the session against the Supabase Auth server on protected routes.
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
 
   const allowedEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const isAuthenticatedUser =
+    !error && Boolean(user?.email) && user?.is_anonymous !== true;
   const isAllowedAdmin =
-    Boolean(user?.email) &&
+    isAuthenticatedUser &&
     (!allowedEmail || user?.email?.toLowerCase() === allowedEmail);
+
+  // Prevent CDN/proxy caching of authenticated admin responses or Set-Cookie headers.
+  response.headers.set("Cache-Control", "private, no-store");
 
   if (PUBLIC_ADMIN_PATHS.has(pathname)) {
     if (isAllowedAdmin && pathname === "/admin/login") {
       const adminUrl = request.nextUrl.clone();
       adminUrl.pathname = "/admin";
-      return NextResponse.redirect(adminUrl);
+      adminUrl.search = "";
+      const redirectResponse = NextResponse.redirect(adminUrl);
+      response.cookies.getAll().forEach((cookie) => {
+        redirectResponse.cookies.set(cookie);
+      });
+      redirectResponse.headers.set("Cache-Control", "private, no-store");
+      return redirectResponse;
     }
     return response;
   }
@@ -74,7 +95,15 @@ export async function middleware(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/admin/login";
     loginUrl.searchParams.set("redirectTo", pathname);
-    return NextResponse.redirect(loginUrl);
+    if (isAuthenticatedUser) {
+      loginUrl.searchParams.set("error", "unauthorized");
+    }
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+    redirectResponse.headers.set("Cache-Control", "private, no-store");
+    return redirectResponse;
   }
 
   return response;

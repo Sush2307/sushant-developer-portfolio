@@ -22,7 +22,7 @@ export async function getAuthenticatedAdmin(): Promise<AuthenticatedAdmin | null
     error,
   } = await supabase.auth.getUser();
 
-  if (error || !user || !user.email) {
+  if (error || !user || !user.email || user.is_anonymous) {
     return null;
   }
 
