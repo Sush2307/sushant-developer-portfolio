@@ -1,0 +1,199 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-tan: #F9F3E8;
+  --color-orange: #DE6D3E;
+  --color-black: #1C1C1C;
+  --color-black-hover: #2F2F2F;
+  --color-yellow: #DFAC45;
+  --color-teal: #47BEAE;
+  --color-white: #FFFFFF;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--color-tan);
+  color: var(--color-black);
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  background-color: var(--color-tan);
+  color: var(--color-black);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Focus visibility for keyboard navigation */
+:focus-visible {
+  outline: 3px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+/* Display Typography matching bigdirty.agency condensed rhythm */
+.font-display-condensed {
+  font-family: var(--font-display), sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -0.015em;
+  line-height: 0.94;
+}
+
+.font-script-label {
+  font-family: var(--font-script), cursive;
+  line-height: 1;
+}
+
+/* Signature wipe button + heart rotation (inspired directly by reference inline CSS) */
+.bd-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background-color: var(--color-black);
+  color: var(--color-tan);
+  padding: 13px 20px;
+  font-family: var(--font-body), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.12s ease;
+  z-index: 1;
+}
+
+.bd-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-black-hover);
+  transform: scaleX(0);
+  transform-origin: 0 0;
+  transition: transform 200ms ease;
+  z-index: -1;
+}
+
+.bd-btn:hover::before,
+.bd-btn:focus-visible::before {
+  transform: scaleX(1);
+}
+
+.bd-btn:active {
+  transform: scale(0.96);
+}
+
+.bd-btn--tan {
+  background-color: var(--color-tan);
+  color: var(--color-black);
+}
+
+.bd-btn--tan::before {
+  background-color: var(--color-white);
+}
+
+.bd-btn--orange {
+  background-color: var(--color-orange);
+  color: var(--color-black);
+}
+
+.bd-btn--orange::before {
+  background-color: var(--color-tan);
+}
+
+.bd-heart {
+  display: inline-flex;
+  flex-shrink: 0;
+  transition: transform 200ms ease;
+}
+
+.bd-btn:hover .bd-heart,
+.bd-project-card:hover .bd-heart {
+  transform: rotate(-90deg);
+}
+
+/* Nav link brush-stroke highlight reveal */
+.bd-nav-link {
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
+}
+
+.bd-nav-highlight {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: 2px;
+  height: 14px;
+  background-color: rgba(222, 109, 62, 0.38);
+  clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  transition: clip-path 300ms ease;
+  z-index: -1;
+}
+
+.bd-nav-link:hover .bd-nav-highlight,
+.bd-nav-link:focus-visible .bd-nav-highlight {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* Vertical sidebar text */
+.bd-vertical-text {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* Scalloped inset frame corners */
+.bd-scallop-frame {
+  position: relative;
+}
+
+/* Desktop horizontal track scroll helpers */
+@media (min-width: 1024px) {
+  .portfolio-track {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    height: 100vh;
+    width: max-content;
+    will-change: transform;
+  }
+
+  .portfolio-panel {
+    height: 100vh;
+    flex-shrink: 0;
+  }
+}
+
+/* Reduced motion overrides */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .bd-btn::before,
+  .bd-heart,
+  .bd-nav-highlight {
+    transition: none !important;
+  }
+
+  .portfolio-track {
+    width: 100% !important;
+    height: auto !important;
+    flex-direction: column !important;
+    transform: none !important;
+  }
+
+  .portfolio-panel {
+    width: 100% !important;
+    height: auto !important;
+  }
+}
